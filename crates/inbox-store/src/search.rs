@@ -883,7 +883,7 @@ impl Store {
         }
         for v in &f.mailbox {
             let known: bool = self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM collections WHERE lower(name)=?1 OR instr(lower(name),?1||'/')=1)",
+                "SELECT EXISTS(SELECT 1 FROM collections WHERE inbox_lower(name)=?1 OR instr(inbox_lower(name),?1||'/')=1)",
                 [v],
                 |r| r.get(0),
             )?;
@@ -908,7 +908,7 @@ impl Store {
             }
             args.push(Value::Text(v.clone()));
             let n = args.len();
-            let mut names = format!("lower(b.name)=?{n} OR instr(lower(b.name),?{n}||'/')=1");
+            let mut names = format!("inbox_lower(b.name)=?{n} OR instr(inbox_lower(b.name),?{n}||'/')=1");
             if let Some(role) = role {
                 names.push_str(&format!(" OR b.role='{role}'"));
             }
@@ -918,7 +918,7 @@ impl Store {
                 args.push(Value::Text(category.label.into()));
                 names.push_str(&format!(
                     " OR (b.role='category' AND b.id=b.a||':g:l:'||?{} AND NOT EXISTS(
-                        SELECT 1 FROM collections x WHERE x.a=b.a AND x.role!='category' AND lower(x.name)=?{n}))",
+                        SELECT 1 FROM collections x WHERE x.a=b.a AND x.role!='category' AND inbox_lower(x.name)=?{n}))",
                     args.len()
                 ));
             }

@@ -209,6 +209,8 @@ pub(super) fn register_names(db: &rusqlite::Connection) -> Result<()> {
         let needle: String = ctx.get(1)?;
         Ok(name.to_lowercase().contains(&needle))
     })?;
+    // lower() with the parser's Unicode folding, for names compared whole (in:, label:).
+    db.create_scalar_function(c"inbox_lower", 1, flags, |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()))?;
     Ok(())
 }
 

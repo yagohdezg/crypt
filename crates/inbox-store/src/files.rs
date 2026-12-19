@@ -462,6 +462,50 @@ mod tests {
     }
 
     #[test]
+    fn mailbox_filter_folds_non_ascii_names() -> Result<()> {
+        let (dir, store) = setup()?;
+        account(&store.db, A)?;
+        store.db.execute("INSERT INTO collections VALUES(?1,'b1','Écrits','custom')", [A])?;
+        store.db.execute("INSERT INTO collections VALUES(?1,'b2','Входящие','custom')", [A])?;
+        store.db.execute("INSERT INTO collections VALUES(?1,'b3','Écrits/2026','custom')", [A])?;
+        conversation(&store.db, "c1", "Trip", 3000)?;
+        entry(&store.db, 1, "c1", "m1", "Ana", "ana@x.test", 3000)?;
+        part(&store.db, "m1", "1", "application/pdf", Some("one.pdf"), 1)?;
+        entry(&store.db, 2, "c1", "m2", "Bo", "bo@x.test", 2000)?;
+        part(&store.db, "m2", "1", "application/pdf", Some("two.pdf"), 1)?;
+        entry(&store.db, 3, "c1", "m3", "Cy", "cy@x.test", 1000)?;
+        part(&store.db, "m3", "1", "application/pdf", Some("three.pdf"), 1)?;
+        store.db.execute("INSERT INTO memberships VALUES(?1,'m1','b1')", [A])?;
+        store.db.execute("INSERT INTO memberships VALUES(?1,'m2','b2')", [A])?;
+        store.db.execute("INSERT INTO memberships VALUES(?1,'m3','b3')", [A])?;
+        // The parser folds the whole of Unicode; the names in the store must fold the same way.
+        for (query, want) in [
+            ("in:Écrits", &["one.pdf", "three.pdf"][..]),
+            ("in:écrits", &["one.pdf", "three.pdf"]),
+            ("in:ÉCRITS/2026", &["three.pdf"]),
+            ("label:входящие", &["two.pdf"]),
+            ("in:ВХОДЯЩИЕ", &["two.pdf"]),
+        ] {
+            let p = parse(query, 0, 0);
+            let (mut args, mut cond, mut rejected) = (vec![], vec![], vec![]);
+            store.entry_filters(&p.filters, "@everywhere", 0, &mut args, &mut cond, &mut rejected)?;
+            assert!(rejected.is_empty(), "{query}: {rejected:?}");
+            let page = store.files_page(&p, "@everywhere", None, None, 10, true)?;
+            let names: Vec<&str> = page.files.iter().map(|f| f.name.as_str()).collect();
+            assert_eq!(names, want, "{query}");
+        }
+        // A folder that isn't there is still refused, not widened to all mail.
+        let p = parse("in:écritz", 0, 0);
+        let (mut args, mut cond, mut rejected) = (vec![], vec![], vec![]);
+        store.entry_filters(&p.filters, "@everywhere", 0, &mut args, &mut cond, &mut rejected)?;
+        assert_eq!(rejected, [("in:écritz".to_string(), "noSuchMailbox")]);
+        assert!(store.files_page(&p, "@everywhere", None, None, 10, true)?.files.is_empty());
+        drop(store);
+        let _gone = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
     fn files_read_without_the_optional_tables() -> Result<()> {
         let (dir, store) = setup()?;
         account(&store.db, A)?;
